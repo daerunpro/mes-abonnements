@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Lecteur Gmail · Mes abonnements</title>
+<meta name="description" content="Cherche les reçus d'abonnement dans plusieurs comptes Gmail, en lecture seule, puis les envoie vers Mes abonnements.">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#00a862">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#ffffff,#07130d);--card:light-dark(#ffffff,#0c1d15);--ink:light-dark(#0b0b10,#e8f3ec);--mut:light-dark(#566068,#9db3a6);
+--line:light-dark(#e4e8e6,#1c3328);--mist:light-dark(#eafaf2,#0f261b);--g:#00a862;--g2:light-dark(#00975a,#1fc07c);--gink:#03150b;
+--red:light-dark(#c4262e,#ff8a8a);--warnbg:light-dark(#fff3d1,#2a2108);--warnink:light-dark(#8a5a00,#f0c260);
+--fh:"Space Grotesk",Inter,system-ui,sans-serif}
+*{box-sizing:border-box;min-width:0}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-tap-highlight-color:transparent}
+h1,h2,h3{font-family:var(--fh);font-weight:500;line-height:1.1;margin:0;letter-spacing:-.01em}
+p{margin:0}
+a{color:inherit}
+button,input,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--ink);outline-offset:2px}
+[hidden]{display:none!important}
+.wrap{max-width:720px;margin-inline:auto;padding:0 max(16px,env(safe-area-inset-left,0px)) calc(40px + env(safe-area-inset-bottom,0px))}
+header{padding:calc(28px + env(safe-area-inset-top,0px)) 0 18px}
+header h1{font-size:30px;font-weight:700}
+header p{color:var(--mut);margin-top:6px}
+section{border:1px solid var(--line);border-radius:18px;padding:20px;margin-top:16px;background:var(--card)}
+section h2{font-size:21px;margin-bottom:6px}
+.hint{color:var(--mut);font-size:14px}
+.err{color:var(--red);font-size:14px;font-weight:600}
+.ok{color:var(--g2);font-size:14px;font-weight:600}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:46px;padding:0 18px;border-radius:12px;border:1px solid var(--line);background:var(--card);font-weight:600;font-size:15px;text-decoration:none;color:var(--ink);white-space:nowrap}
+.btn:hover{border-color:var(--mut)}
+.btn:disabled{opacity:.45;cursor:default}
+.btn.pri{background:var(--g);border-color:var(--g);color:var(--gink)}
+.btn.pri:hover:not(:disabled){background:var(--g2);border-color:var(--g2)}
+.btn.ghost{background:transparent;border-color:transparent}
+.btn.sm{min-height:40px;padding:0 12px;font-size:14px}
+.btn svg{width:16px;height:16px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:14px}
+input,textarea{width:100%;min-height:48px;padding:10px 14px;border:1px solid var(--line);border-radius:12px;background:var(--bg);font-size:16px}
+textarea{min-height:140px;font:13px/1.4 ui-monospace,Menlo,Consolas,monospace}
+label.f{display:block;font-weight:600;margin:14px 0 6px}
+ol.setup{margin:12px 0 0;padding-left:22px;display:grid;gap:10px}
+ol.setup code{background:var(--mist);padding:1px 6px;border-radius:6px;font-size:14px;overflow-wrap:anywhere}
+ol.setup a{font-weight:600}
+.note{background:var(--warnbg);color:var(--warnink);border-radius:12px;padding:12px 14px;font-size:14px;margin-top:14px}
+ul.acc{list-style:none;margin:12px 0 0;padding:0}
+ul.acc li{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:12px 0;border-top:1px solid var(--line)}
+ul.acc li:first-child{border-top:0}
+.who{flex:1 1 220px}
+.who b{display:block;overflow-wrap:anywhere}
+.who small{display:block;color:var(--mut);font-size:13px}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--mut);margin-right:6px;vertical-align:1px}
+.dot.on{background:var(--g)}
+.seg{display:inline-flex;gap:4px;padding:4px;background:var(--mist);border-radius:14px}
+.seg button{min-height:40px;padding:0 14px;border:0;border-radius:10px;background:transparent;font-weight:600;color:var(--mut)}
+.seg button[aria-pressed=true]{background:var(--card);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.15)}
+ul.prog{list-style:none;margin:14px 0 0;padding:0;display:grid;gap:6px;font-size:14px}
+ul.prog li b{font-weight:600}
+.big{font:700 26px/1.2 var(--fh)}
+details summary{cursor:pointer;font-weight:600;min-height:32px;display:flex;align-items:center}
+footer{color:var(--mut);font-size:13px;margin-top:22px;line-height:1.55}
+@media (prefers-reduced-motion:no-preference){.btn{transition:background .15s,border-color .15s}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+ <h1>Lecteur Gmail</h1>
+ <p>Cherche tes reçus d’abonnement dans tous tes comptes Gmail, puis envoie-les vers <a href="https://claude.ai/artifact/7AaRasU8kWAzNrQnQ3Xt5Q" target="_blank" rel="noopener noreferrer">Mes abonnements</a>, où Claude les lit.</p>
+</header>
+
+<!-- 1. installation : un identifiant client Google, une seule fois -->
+<section id="sSetup" hidden>
+ <h2>Installation, une seule fois</h2>
+ <p class="hint">Pour lire Gmail, la page a besoin d’un « identifiant client » Google à ton nom. C’est gratuit et prend une dizaine de minutes. Connecte-toi d’abord à Google avec ton compte principal.</p>
+ <ol class="setup">
+  <li>Ouvre la <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener noreferrer">console Google Cloud</a> et crée un projet nommé « Mes abonnements ».</li>
+  <li>Active l’<a href="https://console.cloud.google.com/apis/library/gmail.googleapis.com" target="_blank" rel="noopener noreferrer">API Gmail</a> pour ce projet : bouton « Activer ».</li>
+  <li>Ouvre <a href="https://console.cloud.google.com/auth/overview" target="_blank" rel="noopener noreferrer">Google Auth Platform</a> → « Commencer » : nom de l’application <code>Lecteur Gmail</code>, ton adresse e-mail, audience « Externe », puis « Créer ».</li>
+  <li>Dans <a href="https://console.cloud.google.com/auth/audience" target="_blank" rel="noopener noreferrer">Audience</a>, laisse l’état « En test » et ajoute dans « Utilisateurs test » <b>chacune de tes adresses Gmail</b>.</li>
+  <li>Dans <a href="https://console.cloud.google.com/auth/scopes" target="_blank" rel="noopener noreferrer">Accès aux données</a> → « Ajouter ou supprimer des champs d’application », coche <code>…/auth/gmail.readonly</code>, puis « Mettre à jour » et « Enregistrer ».</li>
+  <li>Dans <a href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noopener noreferrer">Clients</a> → « Créer un client » : type « Application Web », et dans « Origines JavaScript autorisées » ajoute <code id="origin">https://daerunpro.github.io</code>. Puis « Créer ».</li>
+  <li>Copie l’« ID client » (il finit par <code>.apps.googleusercontent.com</code>) et colle-le ici.</li>
+ </ol>
+ <label class="f" for="cid">ID client Google</label>
+ <input id="cid" autocomplete="off" spellcheck="false" placeholder="123456789-abc….apps.googleusercontent.com">
+ <p id="cidErr" class="err" role="alert"></p>
+ <div class="row"><button type="button" class="btn pri" id="bCid">Enregistrer</button></div>
+ <p class="hint" style="margin-top:12px">L’ID client n’est pas un secret : il dit seulement à Google quelle appli demande l’accès. Il est gardé sur cet appareil.</p>
+</section>
+
+<!-- 2. comptes -->
+<section id="sAcc" hidden>
+ <h2>Tes comptes Gmail</h2>
+ <p class="hint">Chaque compte se connecte avec sa propre fenêtre Google, en lecture seule. L’accès dure une heure et n’est jamais enregistré : tu te reconnectes d’un clic la prochaine fois.</p>
+ <ul class="acc" id="accList"></ul>
+ <p id="accMsg" class="err" role="alert"></p>
+ <div class="row"><button type="button" class="btn" id="bAdd">+ Ajouter un compte Gmail</button></div>
+ <div class="note" id="gisNote" hidden></div>
+</section>
+
+<!-- 3. recherche -->
+<section id="sScan" hidden>
+ <h2>Chercher les reçus</h2>
+ <div class="row" style="margin-top:6px"><span>Sur</span><div class="seg" id="per" role="group" aria-label="Période">
+  <button type="button" data-per="6">6 mois</button><button type="button" data-per="12">12 mois</button><button type="button" data-per="24">2 ans</button></div></div>
+ <div class="row"><button type="button" class="btn pri" id="bScan" disabled>Chercher</button><button type="button" class="btn ghost" id="bStop" hidden>Arrêter</button></div>
+ <ul class="prog" id="prog" aria-live="polite"></ul>
+</section>
+
+<!-- 4. résultat -->
+<section id="sOut" hidden>
+ <h2>Envoyer vers Mes abonnements</h2>
+ <p class="big" id="outSum"></p>
+ <p class="hint" id="outDet"></p>
+ <div class="row"><button type="button" class="btn pri" id="bCopy">Copier les reçus</button>
+  <a class="btn" id="aOpen" href="https://claude.ai/artifact/7AaRasU8kWAzNrQnQ3Xt5Q" target="_blank" rel="noopener noreferrer">Ouvrir Mes abonnements <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M19 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1h5"/></svg></a></div>
+ <p id="copyMsg" class="ok" role="status"></p>
+ <ol class="setup">
+  <li>Touche « Copier les reçus ».</li>
+  <li>Dans Mes abonnements : « Ajouter un abonnement » → « Détecter mes abonnements dans Gmail » → « Coller des reçus du lecteur Gmail ».</li>
+  <li>Colle, puis « Analyser » : Claude en tire les abonnements, et tu coches ceux à ajouter.</li>
+ </ol>
+ <details style="margin-top:14px"><summary>Le texte copié, si la copie ne marche pas</summary>
+  <p class="hint">Touche le texte, « Tout sélectionner », puis « Copier ».</p>
+  <textarea id="outTxt" readonly aria-label="Reçus à coller dans Mes abonnements"></textarea>
+ </details>
+</section>
+
+<footer>
+ Tout se passe dans ton navigateur. La page lit Gmail en lecture seule, n’envoie rien ailleurs que chez Google, et ne garde ni mot de passe ni accès. Sur cet appareil, elle retient seulement la liste de tes adresses, la période choisie et l’ID client. Les reçus copiés ne vont que là où tu les colles.
+ <details style="margin-top:8px"><summary>Changer l’ID client Google</summary><div class="row"><button type="button" class="btn sm" id="bCidEdit">Modifier l’ID client</button></div></details>
+</footer>
+</div>
+
+<script>
+'use strict';
+// ID client OAuth Google (public, pas un secret). Vide : la page demande de le coller, et le garde sur l'appareil.
+const CLIENT_ID='';
+const SCOPE='https://www.googleapis.com/auth/gmail.readonly';
+const API='https://gmail.googleapis.com/gmail/v1/users/me';
+const LS='lecteur-gmail-v1';
+const PER_SENDER=2,MAX_PER_ACCOUNT=100,EXCERPT=520;   // ce qu'on garde de chaque compte, pour que Claude puisse tout lire
+
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fD=new Intl.DateTimeFormat('fr-FR',{day:'numeric',month:'short'});
+const fT=new Intl.DateTimeFormat('fr-FR',{hour:'2-digit',minute:'2-digit'});
+
+// ---------------------------------------------------------------- ce qui reste sur l'appareil
+function load(){try{const o=JSON.parse(localStorage.getItem(LS)||'{}');return o&&typeof o==='object'?o:{}}catch(e){return {}}}
+const S=Object.assign({client:'',comptes:[],per:12},load());
+if(!Array.isArray(S.comptes)) S.comptes=[];
+S.comptes=S.comptes.filter(a=>a&&typeof a.email==='string').map(a=>({email:a.email,vu:typeof a.vu==='string'?a.vu:'',n:Number.isInteger(a.n)?a.n:null}));
+if(![6,12,24].includes(S.per)) S.per=12;
+function save(){try{localStorage.setItem(LS,JSON.stringify({client:S.client,comptes:S.comptes,per:S.per}))}catch(e){}}
+const clientId=()=>CLIENT_ID||S.client;
+
+// ---------------------------------------------------------------- connexion Google (Google Identity Services, jeton d'une heure gardé en mémoire)
+const tokens=new Map();          // adresse → {t, exp}
+let tc=null,gisLoading=null,want=null;
+const tokOf=email=>{const x=tokens.get(email);return x&&x.exp>Date.now()+60000?x.t:null};
+function loadGis(){
+ if(window.google&&google.accounts&&google.accounts.oauth2) return Promise.resolve();
+ if(gisLoading) return gisLoading;
+ gisLoading=new Promise((ok,ko)=>{const s=document.createElement('script');s.src='https://accounts.google.com/gsi/client';s.async=true;s.onload=ok;s.onerror=()=>{gisLoading=null;ko(new Error('gis'))};document.head.appendChild(s)});
+ return gisLoading;
+}
+function tokenClient(){
+ if(tc) return tc;
+ tc=google.accounts.oauth2.initTokenClient({client_id:clientId(),scope:SCOPE,callback:onToken,error_callback:onTokErr});
+ return tc;
+}
+// un clic = une fenêtre Google ; sans adresse, Google propose de choisir le compte
+async function connect(email){
+ $('#accMsg').textContent='';
+ try{await loadGis()}catch(e){$('#accMsg').textContent='Le service de connexion Google ne répond pas. Vérifie ta connexion à internet, puis réessaie.';return}
+ want=email||null;
+ try{tokenClient().requestAccessToken(email?{prompt:'',hint:email}:{prompt:'select_account'})}
+ catch(e){$('#accMsg').textContent='La fenêtre Google n’a pas pu s’ouvrir. Autorise les fenêtres pop-up pour ce site, puis réessaie.'}
+}
+function onTokErr(e){
+ const t=e&&e.type;
+ $('#accMsg').textContent=t==='popup_closed'?'Fenêtre Google fermée avant la fin : rien n’a changé.'
+  :t==='popup_failed_to_open'?'La fenêtre Google n’a pas pu s’ouvrir. Autorise les fenêtres pop-up pour ce site, puis réessaie.'
+  :'La connexion Google a échoué. Réessaie.';
+}
+async function onToken(r){
+ if(!r||r.error){
+  $('#accMsg').textContent=r&&r.error==='access_denied'?'Accès refusé : la page ne peut pas lire ce compte. Vérifie qu’il est dans les « Utilisateurs test » du projet Google.'
+   :'Google a refusé la connexion ('+(r&&r.error||'erreur')+').';
+  return;
+ }
+ if(!google.accounts.oauth2.hasGrantedAllScopes(r,SCOPE)){
+  $('#accMsg').textContent='Il faut cocher « Afficher vos e-mails » dans la fenêtre Google pour que la page puisse lire les reçus.';
+  return;
+ }
+ const t=r.access_token,exp=Date.now()+(Number(r.expires_in)||3600)*1000;
+ let email='';
+ try{const p=await gget('/profile',t);email=String(p.emailAddress||'').toLowerCase()}
+ catch(e){$('#accMsg').textContent='Connecté, mais Gmail ne répond pas ('+(e.code||'erreur')+'). Vérifie que l’API Gmail est activée dans le projet Google.';return}
+ if(!email) return;
+ tokens.set(email,{t,exp});
+ if(!S.comptes.some(a=>a.email===email)) S.comptes.push({email,vu:'',n:null});
+ save();
+ if(want&&want!==email) $('#accMsg').textContent=`Tu t’es connecté avec ${email} au lieu de ${want}.`;
+ want=null;render();
+}
+function removeAcc(email){
+ const t=tokOf(email);
+ if(t&&window.google) try{google.accounts.oauth2.revoke(t,()=>{})}catch(e){}
+ tokens.delete(email);S.comptes=S.comptes.filter(a=>a.email!==email);save();render();
+}
+
+// ---------------------------------------------------------------- Gmail, en lecture seule
+async function gget(path,t,signal,again){
+ const r=await fetch(API+path,{headers:{Authorization:'Bearer '+t},signal});
+ if(r.status===401){const e=new Error('auth');e.code='auth';throw e}
+ if((r.status===429||r.status>=500)&&!again){
+  const wait=Math.min(Number(r.headers.get('Retry-After'))*1000||1500+Math.random()*1500,8000);
+  await new Promise(ok=>setTimeout(ok,wait));return gget(path,t,signal,true);
+ }
+ if(r.status===403){const e=new Error('forbidden');e.code='forbidden';throw e}
+ if(!r.ok){const e=new Error('http');e.code='http '+r.status;throw e}
+ return r.json();
+}
+async function pool(items,n,fn,signal){
+ const out=new Array(items.length);let i=0;
+ await Promise.all(Array.from({length:Math.min(n,items.length)},async()=>{
+  while(i<items.length){if(signal.aborted) return;const k=i++;try{out[k]=await fn(items[k],k)}catch(e){if(e.code==='auth'||signal.aborted) throw e;out[k]=null}}
+ }));
+ return out;
+}
+const hdr=(m,n)=>{const h=(m.payload&&m.payload.headers||[]).find(x=>x.name.toLowerCase()===n.toLowerCase());return h?h.value:''};
+const senderKey=s=>((String(s).match(/[\w.+-]+@[\w.-]+\.\w+/)||[s])[0]+'').toLowerCase();
+function decode(data,charset){
+ const bin=atob(String(data).replace(/-/g,'+').replace(/_/g,'/'));
+ const bytes=Uint8Array.from(bin,c=>c.charCodeAt(0));
+ try{return new TextDecoder(charset||'utf-8').decode(bytes)}catch(e){return new TextDecoder('utf-8').decode(bytes)}
+}
+// le texte d'un e-mail : la partie texte brut, sinon le HTML réduit à son texte (DOMParser n'exécute rien et ne charge rien)
+function bodyText(payload){
+ let plain='',html='';
+ const walk=p=>{
+  if(!p) return;
+  const mt=(p.mimeType||'').toLowerCase(),d=p.body&&p.body.data;
+  if(d&&(mt==='text/plain'||mt==='text/html')){
+   const ct=((p.headers||[]).find(h=>h.name.toLowerCase()==='content-type')||{}).value||'';
+   const cs=(ct.match(/charset="?([\w-]+)"?/i)||[])[1];
+   const txt=decode(d,cs);
+   if(mt==='text/plain'&&!plain) plain=txt;else if(mt==='text/html'&&!html) html=txt;
+  }
+  for(const c of p.parts||[]) walk(c);
+ };
+ walk(payload);
+ if(plain) return plain;
+ if(!html) return '';
+ const doc=new DOMParser().parseFromString(html,'text/html');
+ for(const x of doc.querySelectorAll('style,script,head')) x.remove();
+ for(const x of doc.querySelectorAll('br,p,div,tr,li,h1,h2,h3,td')) x.append('\n');
+ return doc.body?doc.body.textContent:'';
+}
+// on garde le début et les lignes qui parlent d'argent ou d'abonnement, montants et devises tels qu'écrits
+const AMT=/(?:[€$£¥₩₹]\s?\d|\d[\d\s.,]*\s?(?:€|\$|£|¥|円|₩|₹|EUR|USD|GBP|JPY|CHF|CAD|AUD|CNY|KRW|kr)(?![a-z]))/i;
+const KW=/abonnement|subscription|membership|renouvel|renew|prochain|next|factur|billing|invoice|total|montant|amount|prix|price|plan|formule|mensuel|monthly|annuel|annual|yearly|essai|trial|carte|card|paypal|月額|年額|合計|料金|更新|次回|請求/i;
+function excerpt(text){
+ const lines=String(text).split(/\r?\n/).map(l=>l.replace(/\s+/g,' ').trim()).filter(l=>l.length>1);
+ const head=lines.slice(0,2).join(' ').slice(0,140),keep=[];let n=head.length;
+ for(const l of lines.slice(2)){
+  if(AMT.test(l)||(KW.test(l)&&l.length<140)){const c=l.slice(0,160);if(!keep.includes(c)){keep.push(c);n+=c.length+3}}
+  if(n>EXCERPT) break;
+ }
+ return (head+(keep.length?' | '+keep.join(' | '):'')).slice(0,EXCERPT);
+}
+const Q=per=>`(abonnement OR subscription OR renouvellement OR renewal OR reçu OR receipt OR facture OR invoice OR prélèvement OR paiement OR payment OR membership OR 領収書 OR 請求書 OR 定期購入 OR サブスクリプション) newer_than:${per}m`;
+
+async function scanAccount(email,per,signal,show){
+ const t=tokOf(email);
+ // 1. les e-mails qui ressemblent à des reçus : 300 au plus
+ const ids=[];let tok='';
+ for(let pg=0;pg<3;pg++){
+  const p=await gget(`/messages?maxResults=100&q=${encodeURIComponent(Q(per))}${tok?'&pageToken='+encodeURIComponent(tok):''}`,t,signal);
+  for(const m of p.messages||[]) ids.push(m.id);
+  show(`${ids.length} e-mail${ids.length>1?'s':''} trouvé${ids.length>1?'s':''}…`);
+  tok=p.nextPageToken||'';if(!tok) break;
+ }
+ // 2. expéditeur, objet, date : on garde les plus récents de chaque expéditeur
+ const meta=(await pool(ids,8,id=>gget(`/messages/${id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Date`,t,signal),signal)).filter(Boolean);
+ meta.sort((a,b)=>Number(b.internalDate)-Number(a.internalDate));
+ const per1={},kept=[];
+ for(const m of meta){const k=senderKey(hdr(m,'From'));per1[k]=(per1[k]||0)+1;if(per1[k]<=PER_SENDER&&kept.length<MAX_PER_ACCOUNT) kept.push(m)}
+ // 3. le texte de ceux qu'on garde
+ let done=0;
+ const recus=(await pool(kept,6,async m=>{
+  const full=await gget(`/messages/${m.id}?format=full`,t,signal);
+  done++;if(done%5===0||done===kept.length) show(`${ids.length} e-mails · lecture ${done}/${kept.length}`);
+  const d=new Date(Number(m.internalDate));
+  return {date:isNaN(d)?'':d.toISOString().slice(0,10),de:hdr(m,'From').slice(0,90),objet:hdr(m,'Subject').slice(0,140),
+   texte:excerpt(bodyText(full.payload)||m.snippet||'')};
+ },signal)).filter(Boolean);
+ return {compte:email,mois:per,emails:ids.length,recus};
+}
+
+// ---------------------------------------------------------------- recherche dans tous les comptes connectés
+let ab=null,bundle=null;
+async function scanAll(){
+ const L=S.comptes.filter(a=>tokOf(a.email));if(!L.length) return;
+ ab=new AbortController();const signal=ab.signal;
+ $('#bScan').disabled=true;$('#bStop').hidden=false;$('#sOut').hidden=true;bundle=null;
+ const prog=$('#prog');prog.innerHTML=L.map((a,i)=>`<li id="pg${i}"><b>${esc(a.email)}</b> · en attente</li>`).join('');
+ const out=[];
+ for(const [i,a] of L.entries()){
+  const li=$('#pg'+i),show=m=>{li.innerHTML=`<b>${esc(a.email)}</b> · ${esc(m)}`};
+  try{
+   const r=await scanAccount(a.email,S.per,signal,show);
+   out.push(r);a.vu=new Date().toISOString();a.n=r.recus.length;save();
+   show(`${r.recus.length} reçu${r.recus.length>1?'s':''} gardé${r.recus.length>1?'s':''} sur ${r.emails} e-mail${r.emails>1?'s':''}`);
+  }catch(e){
+   if(signal.aborted){show('arrêté');break}
+   if(e.code==='auth'){tokens.delete(a.email);show('accès expiré : reconnecte ce compte, puis relance')}
+   else if(e.code==='forbidden') show('Gmail refuse l’accès : vérifie que l’API Gmail est activée et que ce compte est « utilisateur test »');
+   else show('échec ('+(e.code||'réseau')+'), réessaie dans un moment');
+  }
+ }
+ ab=null;$('#bStop').hidden=true;render();
+ if(out.length&&!signal.aborted) showOut(out);
+}
+function showOut(out){
+ bundle={type:'mes-abonnements/recus-gmail',v:1,cree:new Date().toISOString(),comptes:out};
+ const n=out.reduce((s,c)=>s+c.recus.length,0);
+ $('#outSum').textContent=`${n} reçu${n>1?'s':''} de ${out.length} compte${out.length>1?'s':''}`;
+ $('#outDet').textContent=out.map(c=>`${c.compte} : ${c.recus.length}`).join(' · ');
+ const txt=JSON.stringify(bundle);
+ $('#outTxt').value=txt;$('#copyMsg').textContent='';
+ $('#sOut').hidden=false;$('#sOut').scrollIntoView({behavior:'smooth',block:'start'});
+}
+async function copyOut(){
+ const txt=$('#outTxt').value;
+ try{await navigator.clipboard.writeText(txt);$('#copyMsg').className='ok';$('#copyMsg').textContent=`Copié (${Math.round(txt.length/1024)} Ko). Colle-le dans Mes abonnements.`}
+ catch(e){$('#copyMsg').className='err';$('#copyMsg').textContent='Le navigateur a refusé la copie : ouvre « Le texte copié » ci-dessous et copie-le à la main.';$('#sOut details').open=true}
+}
+
+// ---------------------------------------------------------------- affichage
+function render(){
+ const ready=!!clientId();
+ $('#sSetup').hidden=ready;$('#sAcc').hidden=!ready;$('#sScan').hidden=!ready;
+ if(!ready) return;
+ $('#accList').innerHTML=S.comptes.length?S.comptes.map(a=>{
+  const on=!!tokOf(a.email),d=a.vu?new Date(a.vu):null;
+  const last=d&&!isNaN(d)?`dernière recherche le ${fD.format(d)}${a.n!=null?` · ${a.n} reçu${a.n>1?'s':''}`:''}`:'pas encore parcouru';
+  return `<li><span class="who"><b>${esc(a.email)}</b><small><span class="dot${on?' on':''}"></span>${on?'connecté jusqu’à '+fT.format(new Date(tokens.get(a.email).exp)):'à reconnecter'} · ${esc(last)}</small></span>
+   ${on?'':`<button type="button" class="btn sm" data-con="${esc(a.email)}">Se connecter</button>`}<button type="button" class="btn sm ghost" data-del="${esc(a.email)}" aria-label="Retirer ${esc(a.email)}">Retirer</button></li>`}).join('')
+  :'<li><span class="who"><small>Aucun compte pour l’instant : ajoute le premier.</small></span></li>';
+ const n=S.comptes.filter(a=>tokOf(a.email)).length;
+ $('#bScan').textContent=n>1?`Chercher dans ${n} comptes`:'Chercher';
+ $('#bScan').disabled=!n||!!ab;
+ for(const b of document.querySelectorAll('[data-per]')) b.setAttribute('aria-pressed',String(+b.dataset.per===S.per));
+}
+// l'origine à déclarer chez Google est celle d'où la page est servie
+if(location.protocol==='https:') $('#origin').textContent=location.origin;
+
+// ---------------------------------------------------------------- événements
+$('#bCid').addEventListener('click',()=>{
+ const v=$('#cid').value.trim();
+ if(!/^[\w-]+\.apps\.googleusercontent\.com$/.test(v)){$('#cidErr').textContent='Ce n’est pas un ID client : il finit par .apps.googleusercontent.com.';return}
+ S.client=v;tc=null;save();$('#cidErr').textContent='';render();
+});
+$('#bCidEdit').addEventListener('click',()=>{$('#cid').value=clientId();S.client='';if(CLIENT_ID){$('#cidErr').textContent='L’ID client est écrit dans le code de la page.'}save();$('#sSetup').hidden=false;$('#sSetup').scrollIntoView({behavior:'smooth'})});
+$('#bAdd').addEventListener('click',()=>connect(null));
+$('#accList').addEventListener('click',e=>{
+ const c=e.target.closest('[data-con]');if(c) return connect(c.dataset.con);
+ const d=e.target.closest('[data-del]');if(d&&confirm(`Retirer ${d.dataset.del} de la liste ?`)) removeAcc(d.dataset.del);
+});
+$('#per').addEventListener('click',e=>{const b=e.target.closest('[data-per]');if(!b) return;S.per=+b.dataset.per;save();render()});
+$('#bScan').addEventListener('click',scanAll);
+$('#bStop').addEventListener('click',()=>{if(ab) ab.abort()});
+$('#bCopy').addEventListener('click',copyOut);
+$('#outTxt').addEventListener('focus',e=>e.target.select());
+// les jetons expirent : l'affichage se remet à jour chaque minute
+setInterval(()=>{if(!ab) render()},60000);
+render();
+if(clientId()) loadGis().catch(()=>{});
+</script>
+</body>
+</html>
