@@ -143,8 +143,8 @@ footer{color:var(--mut);font-size:13px;margin-top:22px;line-height:1.55}
 
 <script>
 'use strict';
-// ID client OAuth Google (public, pas un secret). Vide : la page demande de le coller, et le garde sur l'appareil.
-const CLIENT_ID='';
+// ID client OAuth Google du projet « Mes abonnements » : public, ce n'est pas un secret. Un ID collé sur l'appareil passe avant.
+const CLIENT_ID='1041644928723-sak85iuvlrellbrm7b5s7phto1tegnp7.apps.googleusercontent.com';
 const SCOPE='https://www.googleapis.com/auth/gmail.readonly';
 const API='https://gmail.googleapis.com/gmail/v1/users/me';
 const LS='lecteur-gmail-v1';
@@ -162,7 +162,8 @@ if(!Array.isArray(S.comptes)) S.comptes=[];
 S.comptes=S.comptes.filter(a=>a&&typeof a.email==='string').map(a=>({email:a.email,vu:typeof a.vu==='string'?a.vu:'',n:Number.isInteger(a.n)?a.n:null}));
 if(![6,12,24].includes(S.per)) S.per=12;
 function save(){try{localStorage.setItem(LS,JSON.stringify({client:S.client,comptes:S.comptes,per:S.per}))}catch(e){}}
-const clientId=()=>CLIENT_ID||S.client;
+const clientId=()=>S.client||CLIENT_ID;
+let editing=false;
 
 // ---------------------------------------------------------------- connexion Google (Google Identity Services, jeton d'une heure gardé en mémoire)
 const tokens=new Map();          // adresse → {t, exp}
@@ -351,7 +352,7 @@ async function copyOut(){
 // ---------------------------------------------------------------- affichage
 function render(){
  const ready=!!clientId();
- $('#sSetup').hidden=ready;$('#sAcc').hidden=!ready;$('#sScan').hidden=!ready;
+ $('#sSetup').hidden=ready&&!editing;$('#sAcc').hidden=!ready;$('#sScan').hidden=!ready;
  if(!ready) return;
  $('#accList').innerHTML=S.comptes.length?S.comptes.map(a=>{
   const on=!!tokOf(a.email),d=a.vu?new Date(a.vu):null;
@@ -371,9 +372,9 @@ if(location.protocol==='https:') $('#origin').textContent=location.origin;
 $('#bCid').addEventListener('click',()=>{
  const v=$('#cid').value.trim();
  if(!/^[\w-]+\.apps\.googleusercontent\.com$/.test(v)){$('#cidErr').textContent='Ce n’est pas un ID client : il finit par .apps.googleusercontent.com.';return}
- S.client=v;tc=null;save();$('#cidErr').textContent='';render();
+ S.client=v===CLIENT_ID?'':v;tc=null;editing=false;save();$('#cidErr').textContent='';render();
 });
-$('#bCidEdit').addEventListener('click',()=>{$('#cid').value=clientId();S.client='';if(CLIENT_ID){$('#cidErr').textContent='L’ID client est écrit dans le code de la page.'}save();$('#sSetup').hidden=false;$('#sSetup').scrollIntoView({behavior:'smooth'})});
+$('#bCidEdit').addEventListener('click',()=>{$('#cid').value=clientId();editing=true;render();$('#sSetup').scrollIntoView({behavior:'smooth'})});
 $('#bAdd').addEventListener('click',()=>connect(null));
 $('#accList').addEventListener('click',e=>{
  const c=e.target.closest('[data-con]');if(c) return connect(c.dataset.con);
