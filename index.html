@@ -207,7 +207,7 @@ async function onToken(r){
  const t=r.access_token,exp=Date.now()+(Number(r.expires_in)||3600)*1000;
  let email='';
  try{const p=await gget('/profile',t);email=String(p.emailAddress||'').toLowerCase()}
- catch(e){$('#accMsg').textContent='Connecté, mais Gmail ne répond pas ('+(e.code||'erreur')+'). Vérifie que l’API Gmail est activée dans le projet Google.';return}
+ catch(e){$('#accMsg').innerHTML='Google t’a bien connecté, mais '+gmailErrHTML(e);return}
  if(!email) return;
  tokens.set(email,{t,exp});
  if(!S.comptes.some(a=>a.email===email)) S.comptes.push({email,vu:'',n:null});
@@ -222,6 +222,21 @@ function removeAcc(email){
 }
 
 // ---------------------------------------------------------------- Gmail, en lecture seule
+// les refus de Gmail : la raison donnée par Google, et le lien pour activer l'API dans le projet de l'ID client
+const projNum=()=>(clientId().match(/^(\d+)-/)||[])[1]||'';
+const apiLink=()=>projNum()?'https://console.developers.google.com/apis/api/gmail.googleapis.com/overview?project='+projNum():'https://console.cloud.google.com/apis/library/gmail.googleapis.com';
+async function gerr(r){
+ let reason='',msg='';
+ try{const j=await r.json(),er=j&&j.error||{};
+  reason=String(((er.details||[]).find(d=>d&&d.reason)||{}).reason||((er.errors||[])[0]||{}).reason||er.status||'');msg=String(er.message||'')}catch(x){}
+ const e=new Error(msg||'http');e.code=r.status===403?'forbidden':'http '+r.status;e.reason=reason;e.gmsg=msg.slice(0,300);return e;
+}
+const apiOff=e=>/SERVICE_DISABLED|accessNotConfigured|has not been used|is disabled/i.test((e.reason||'')+' '+(e.gmsg||''));
+function gmailErrHTML(e){
+ if(apiOff(e)) return `l’API Gmail n’est pas activée dans le projet Google de cet ID client. <a href="${esc(apiLink())}" target="_blank" rel="noopener noreferrer">Ouvre-la ici</a> et touche « Activer », attends deux ou trois minutes, puis ajoute à nouveau le compte.`;
+ if(e.code==='forbidden') return `Gmail refuse l’accès (${esc(e.reason||'403')}).${e.gmsg?' Message de Google : « '+esc(e.gmsg)+' »':''}`;
+ return `Gmail ne répond pas (${esc(e.code||'réseau')}). Réessaie dans un moment.`;
+}
 async function gget(path,t,signal,again){
  const r=await fetch(API+path,{headers:{Authorization:'Bearer '+t},signal});
  if(r.status===401){const e=new Error('auth');e.code='auth';throw e}
@@ -229,8 +244,7 @@ async function gget(path,t,signal,again){
   const wait=Math.min(Number(r.headers.get('Retry-After'))*1000||1500+Math.random()*1500,8000);
   await new Promise(ok=>setTimeout(ok,wait));return gget(path,t,signal,true);
  }
- if(r.status===403){const e=new Error('forbidden');e.code='forbidden';throw e}
- if(!r.ok){const e=new Error('http');e.code='http '+r.status;throw e}
+ if(!r.ok) throw await gerr(r);
  return r.json();
 }
 async function pool(items,n,fn,signal){
@@ -327,7 +341,7 @@ async function scanAll(){
   }catch(e){
    if(signal.aborted){show('arrêté');break}
    if(e.code==='auth'){tokens.delete(a.email);show('accès expiré : reconnecte ce compte, puis relance')}
-   else if(e.code==='forbidden') show('Gmail refuse l’accès : vérifie que l’API Gmail est activée et que ce compte est « utilisateur test »');
+   else if(e.code==='forbidden') show(apiOff(e)?'l’API Gmail n’est pas activée dans le projet Google : active-la, attends deux ou trois minutes, puis relance':'Gmail refuse l’accès ('+(e.reason||'403')+')'+(e.gmsg?' : '+e.gmsg:''));
    else show('échec ('+(e.code||'réseau')+'), réessaie dans un moment');
   }
  }
