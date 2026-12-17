@@ -77,6 +77,9 @@ footer{color:var(--mut);font-size:13px;margin-top:22px;line-height:1.55}
  <p>Cherche tes reçus d’abonnement dans tous tes comptes Gmail, puis envoie-les vers <a href="https://claude.ai/artifact/7AaRasU8kWAzNrQnQ3Xt5Q" target="_blank" rel="noopener noreferrer">Mes abonnements</a>, où Claude les lit.</p>
 </header>
 
+<div class="note" id="upd" role="alert" hidden>Une nouvelle version du lecteur est en ligne. Recharge la page pour l’avoir (il faudra reconnecter tes comptes).
+ <div class="row" style="margin-top:10px"><button type="button" class="btn pri sm" id="bReload">Recharger</button></div></div>
+
 <!-- 1. installation : un identifiant client Google, une seule fois -->
 <section id="sSetup" hidden>
  <h2>Installation, une seule fois</h2>
@@ -137,19 +140,22 @@ footer{color:var(--mut);font-size:13px;margin-top:22px;line-height:1.55}
 
 <footer>
  Tout se passe dans ton navigateur. La page lit Gmail en lecture seule, n’envoie rien ailleurs que chez Google, et ne garde ni mot de passe ni accès. Sur cet appareil, elle retient seulement la liste de tes adresses, la période choisie et l’ID client. Les reçus copiés ne vont que là où tu les colles.
+ <p id="ver" style="margin-top:6px"></p>
  <details style="margin-top:8px"><summary>Changer l’ID client Google</summary><div class="row"><button type="button" class="btn sm" id="bCidEdit">Modifier l’ID client</button></div></details>
 </footer>
 </div>
 
 <script>
 'use strict';
+const VERSION='2026-12-17.4';   // à changer à chaque mise en ligne : la page ouverte compare avec celle du site
 // ID client OAuth Google du projet « Mes abonnements » : public, ce n'est pas un secret. Un ID collé sur l'appareil passe avant.
 const CLIENT_ID='1041644928723-sak85iuvlrellbrm7b5s7phto1tegnp7.apps.googleusercontent.com';
 const SCOPE='https://www.googleapis.com/auth/gmail.readonly';
 const API='https://gmail.googleapis.com/gmail/v1/users/me';
 const LS='lecteur-gmail-v1';
-// on parcourt jusqu'à 10 000 e-mails par compte ; on garde 2 reçus par expéditeur, 400 par compte, pour que Claude puisse tout lire
-const MAX_LIST=10000,PER_SENDER=2,MAX_PER_ACCOUNT=400,EXCERPT=520;
+// on parcourt tous les e-mails de la période, sans limite ; par expéditeur, on garde un reçu par abonnement distinct (8 au plus),
+// et 1 500 reçus par compte au plus, pour que Claude puisse tout lire
+const PER_SENDER=8,MAX_PER_ACCOUNT=1500,EXCERPT=520;
 
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -304,32 +310,45 @@ function excerpt(text){
 const Q=per=>`(abonnement OR subscription OR renouvellement OR renewal OR reçu OR receipt OR facture OR invoice OR prélèvement OR paiement OR payment OR membership OR 領収書 OR 請求書 OR 定期購入 OR サブスクリプション) newer_than:${per}m`;
 
 const nb=n=>n.toLocaleString('fr-FR');
+// Un même expéditeur peut facturer plusieurs abonnements (deux licences Clip Studio, plusieurs apps sur l'App Store…).
+// On regroupe ses e-mails par objet (sans les numéros) et par montants lus dans l'aperçu ; sans montant, par jour du mois
+// (à 3 jours près), car deux abonnements tombent rarement le même jour. On garde le plus récent de chaque groupe.
+// Les expéditeurs qui ont écrit plusieurs fois (sans doute des abonnements) passent avant les achats d'une fois.
+const AMTG=new RegExp(AMT.source,'gi');
+function pickReceipts(meta){                          // meta : du plus récent au plus ancien
+ const by=new Map();
+ for(const m of meta){
+  const k=senderKey(hdr(m,'From')),x=by.get(k)||{n:0,g:[]};x.n++;by.set(k,x);
+  const subj=hdr(m,'Subject').toLowerCase().replace(/\d+/g,'#').replace(/\s+/g,' ').trim().slice(0,80);
+  const amts=[...new Set((String(m.snippet||'').match(AMTG)||[]).map(a=>a.replace(/\s+/g,'')))].slice(0,3).join(',');
+  const day=new Date(Number(m.internalDate)).getDate(),near=d=>{const z=Math.abs(d-day);return Math.min(z,31-z)<=3};
+  const same=x.g.find(g=>g.subj===subj&&(amts||g.amts?g.amts===amts:near(g.day)));
+  if(!same&&x.g.length<PER_SENDER) x.g.push({subj,amts,day,m});
+ }
+ const order=[...by.values()].sort((x,y)=>(x.n>1?0:1)-(y.n>1?0:1)),kept=[];
+ for(let r=0;r<PER_SENDER;r++) for(const x of order) if(x.g[r]&&kept.length<MAX_PER_ACCOUNT) kept.push(x.g[r].m);
+ kept.sort((a,b)=>Number(b.internalDate)-Number(a.internalDate));
+ return {kept,senders:by.size};
+}
 async function scanAccount(email,per,signal,show){
  const t=tokOf(email);
- // 1. tous les e-mails qui ressemblent à des reçus, par pages de 500 (10 000 au plus)
+ // 1. tous les e-mails qui ressemblent à des reçus, par pages de 500, jusqu'au dernier
  const ids=[];let tok='';
  do{
   const p=await gget(`/messages?maxResults=500&q=${encodeURIComponent(Q(per))}${tok?'&pageToken='+encodeURIComponent(tok):''}`,t,signal);
-  for(const m of p.messages||[]) if(ids.length<MAX_LIST) ids.push(m.id);
+  for(const m of p.messages||[]) ids.push(m.id);
   show(`${nb(ids.length)} e-mail${ids.length>1?'s':''} trouvé${ids.length>1?'s':''}…`);
   tok=p.nextPageToken||'';
- }while(tok&&ids.length<MAX_LIST);
- const capped=!!tok;
+ }while(tok);
  // 2. expéditeur, objet, date de chacun
  let seen=0;
  const meta=(await pool(ids,10,async id=>{
   const m=await gget(`/messages/${id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Date`,t,signal);
-  seen++;if(seen%25===0||seen===ids.length) show(`${nb(ids.length)} e-mails · tri ${nb(seen)}/${nb(ids.length)}`);
+  seen++;if(seen%25===0||seen===ids.length) show(`${nb(ids.length)} e-mails · tri ${nb(seen)}/${nb(ids.length)}`+(ids.length-seen>2000?` · encore ~${Math.ceil((ids.length-seen)/2400)} min`:''));
   return m;
  },signal)).filter(Boolean);
  meta.sort((a,b)=>Number(b.internalDate)-Number(a.internalDate));
- // le plus récent de chaque expéditeur d'abord, puis le deuxième s'il reste de la place ;
- // ceux qui ont écrit plusieurs fois (sans doute un abonnement) passent avant les achats d'une fois
- const bySender=new Map();
- for(const m of meta){const k=senderKey(hdr(m,'From'));const x=bySender.get(k)||{n:0,a:[]};x.n++;if(x.a.length<PER_SENDER) x.a.push(m);bySender.set(k,x)}
- const order=[...bySender.values()].sort((x,y)=>(x.n>1?0:1)-(y.n>1?0:1)),kept=[];
- for(let r=0;r<PER_SENDER;r++) for(const x of order) if(x.a[r]&&kept.length<MAX_PER_ACCOUNT) kept.push(x.a[r]);
- kept.sort((a,b)=>Number(b.internalDate)-Number(a.internalDate));
+ const {kept,senders}=pickReceipts(meta);
  // 3. le texte de ceux qu'on garde
  let done=0;
  const recus=(await pool(kept,6,async m=>{
@@ -339,13 +358,20 @@ async function scanAccount(email,per,signal,show){
   return {date:isNaN(d)?'':d.toISOString().slice(0,10),de:hdr(m,'From').slice(0,90),objet:hdr(m,'Subject').slice(0,140),
    texte:excerpt(bodyText(full.payload)||m.snippet||'')};
  },signal)).filter(Boolean);
- return {compte:email,mois:per,emails:ids.length,expediteurs:bySender.size,limite:capped,recus};
+ return {compte:email,mois:per,emails:ids.length,expediteurs:senders,recus};
 }
 
 // ---------------------------------------------------------------- recherche dans tous les comptes connectés
 let ab=null,bundle=null;
+async function checkUpdate(){
+ if(location.protocol!=='https:') return false;
+ try{const r=await fetch(location.pathname+'?v='+Date.now(),{cache:'no-store'});const m=(await r.text()).match(/const VERSION='([^']+)'/);
+  if(m&&m[1]!==VERSION){$('#upd').hidden=false;return true}}catch(e){}
+ return false;
+}
 async function scanAll(){
  const L=S.comptes.filter(a=>tokOf(a.email));if(!L.length) return;
+ if(await checkUpdate()){$('#upd').scrollIntoView({behavior:'smooth',block:'center'});return}
  ab=new AbortController();const signal=ab.signal;
  $('#bScan').disabled=true;$('#bStop').hidden=false;$('#sOut').hidden=true;bundle=null;
  const prog=$('#prog');prog.innerHTML=L.map((a,i)=>`<li id="pg${i}"><b>${esc(a.email)}</b> · en attente</li>`).join('');
@@ -355,7 +381,7 @@ async function scanAll(){
   try{
    const r=await scanAccount(a.email,S.per,signal,show);
    out.push(r);a.vu=new Date().toISOString();a.n=r.recus.length;save();
-   show(`${r.recus.length} reçu${r.recus.length>1?'s':''} gardé${r.recus.length>1?'s':''} sur ${nb(r.emails)} e-mail${r.emails>1?'s':''} de ${nb(r.expediteurs)} expéditeur${r.expediteurs>1?'s':''}`+(r.limite?' · limite de 10 000 atteinte : seuls les plus récents ont été lus':''));
+   show(`${r.recus.length} reçu${r.recus.length>1?'s':''} gardé${r.recus.length>1?'s':''} sur ${nb(r.emails)} e-mail${r.emails>1?'s':''} de ${nb(r.expediteurs)} expéditeur${r.expediteurs>1?'s':''}`);
   }catch(e){
    if(signal.aborted){show('arrêté');break}
    if(e.code==='auth'){tokens.delete(a.email);show('accès expiré : reconnecte ce compte, puis relance')}
@@ -416,6 +442,10 @@ $('#per').addEventListener('click',e=>{const b=e.target.closest('[data-per]');if
 $('#bScan').addEventListener('click',scanAll);
 $('#bStop').addEventListener('click',()=>{if(ab) ab.abort()});
 $('#bCopy').addEventListener('click',copyOut);
+$('#bReload').addEventListener('click',()=>location.reload());
+$('#ver').textContent='Version '+VERSION;
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&!ab) checkUpdate()});
+checkUpdate();
 $('#outTxt').addEventListener('focus',e=>e.target.select());
 // les jetons expirent : l'affichage se remet à jour chaque minute
 setInterval(()=>{if(!ab) render()},60000);
