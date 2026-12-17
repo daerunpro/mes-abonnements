@@ -80,13 +80,13 @@ footer{color:var(--mut);font-size:13px;margin-top:22px;line-height:1.55}
 <!-- 1. installation : un identifiant client Google, une seule fois -->
 <section id="sSetup" hidden>
  <h2>Installation, une seule fois</h2>
- <p class="hint">Pour lire Gmail, la page a besoin d’un « identifiant client » Google à ton nom. C’est gratuit et prend une dizaine de minutes. Connecte-toi d’abord à Google avec ton compte principal.</p>
+ <p class="hint">Pour lire Gmail, la page a besoin d’un « identifiant client » Google à ton nom. C’est gratuit et prend une dizaine de minutes. Connecte-toi d’abord à Google avec ton compte principal, et vérifie en haut de la console que c’est bien le projet « Mes abonnements » qui est choisi.</p>
  <ol class="setup">
   <li>Ouvre la <a href="https://console.cloud.google.com/projectcreate" target="_blank" rel="noopener noreferrer">console Google Cloud</a> et crée un projet nommé « Mes abonnements ».</li>
   <li>Active l’<a href="https://console.cloud.google.com/apis/library/gmail.googleapis.com" target="_blank" rel="noopener noreferrer">API Gmail</a> pour ce projet : bouton « Activer ».</li>
   <li>Ouvre <a href="https://console.cloud.google.com/auth/overview" target="_blank" rel="noopener noreferrer">Google Auth Platform</a> → « Commencer » : nom de l’application <code>Lecteur Gmail</code>, ton adresse e-mail, audience « Externe », puis « Créer ».</li>
   <li>Dans <a href="https://console.cloud.google.com/auth/audience" target="_blank" rel="noopener noreferrer">Audience</a>, laisse l’état « En test » et ajoute dans « Utilisateurs test » <b>chacune de tes adresses Gmail</b>.</li>
-  <li>Dans <a href="https://console.cloud.google.com/auth/scopes" target="_blank" rel="noopener noreferrer">Accès aux données</a> → « Ajouter ou supprimer des champs d’application », coche <code>…/auth/gmail.readonly</code>, puis « Mettre à jour » et « Enregistrer ».</li>
+  <li><b>Facultatif en mode test.</b> Dans <a href="https://console.cloud.google.com/auth/scopes" target="_blank" rel="noopener noreferrer">Accès aux données</a> → « Ajouter ou supprimer des champs d’application » (le nom du bouton peut varier). Gmail n’apparaît dans la liste que si l’API Gmail est activée dans ce projet (étape 2). Sinon, colle <code>https://www.googleapis.com/auth/gmail.readonly</code> dans la case « Ajouter manuellement des champs d’application » en bas du panneau, puis « Ajouter au tableau », « Mettre à jour » et « Enregistrer ». Si tu ne trouves pas ces boutons, passe à l’étape suivante : Google demandera l’accès dans sa fenêtre de connexion.</li>
   <li>Dans <a href="https://console.cloud.google.com/auth/clients" target="_blank" rel="noopener noreferrer">Clients</a> → « Créer un client » : type « Application Web », et dans « Origines JavaScript autorisées » ajoute <code id="origin">https://daerunpro.github.io</code>. Puis « Créer ».</li>
   <li>Copie l’« ID client » (il finit par <code>.apps.googleusercontent.com</code>) et colle-le ici.</li>
  </ol>
