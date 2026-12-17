@@ -148,7 +148,8 @@ const CLIENT_ID='1041644928723-sak85iuvlrellbrm7b5s7phto1tegnp7.apps.googleuserc
 const SCOPE='https://www.googleapis.com/auth/gmail.readonly';
 const API='https://gmail.googleapis.com/gmail/v1/users/me';
 const LS='lecteur-gmail-v1';
-const PER_SENDER=2,MAX_PER_ACCOUNT=100,EXCERPT=520;   // ce qu'on garde de chaque compte, pour que Claude puisse tout lire
+// on parcourt jusqu'à 10 000 e-mails par compte ; on garde 2 reçus par expéditeur, 400 par compte, pour que Claude puisse tout lire
+const MAX_LIST=10000,PER_SENDER=2,MAX_PER_ACCOUNT=400,EXCERPT=520;
 
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -237,15 +238,20 @@ function gmailErrHTML(e){
  if(e.code==='forbidden') return `Gmail refuse l’accès (${esc(e.reason||'403')}).${e.gmsg?' Message de Google : « '+esc(e.gmsg)+' »':''}`;
  return `Gmail ne répond pas (${esc(e.code||'réseau')}). Réessaie dans un moment.`;
 }
-async function gget(path,t,signal,again){
+// Gmail accepte environ 50 lectures par seconde et par compte : on reste à 40, et on réessaie (5 fois au plus) quand Google demande de ralentir
+const sleep=ms=>new Promise(ok=>setTimeout(ok,ms));
+let nextSlot=0;
+async function slot(){const now=Date.now(),at=Math.max(now,nextSlot);nextSlot=at+25;if(at>now) await sleep(at-now)}
+async function gget(path,t,signal,n=0){
+ await slot();
+ if(signal&&signal.aborted) throw new DOMException('arrêté','AbortError');
  const r=await fetch(API+path,{headers:{Authorization:'Bearer '+t},signal});
  if(r.status===401){const e=new Error('auth');e.code='auth';throw e}
- if((r.status===429||r.status>=500)&&!again){
-  const wait=Math.min(Number(r.headers.get('Retry-After'))*1000||1500+Math.random()*1500,8000);
-  await new Promise(ok=>setTimeout(ok,wait));return gget(path,t,signal,true);
- }
- if(!r.ok) throw await gerr(r);
- return r.json();
+ if(r.ok) return r.json();
+ const e=await gerr(r);
+ const busy=r.status===429||r.status>=500||/rateLimitExceeded|RATE_LIMIT_EXCEEDED/i.test(e.reason);
+ if(busy&&n<5){await sleep(Math.min(Number(r.headers.get('Retry-After'))*1000||1000*2**n+Math.random()*1000,20000));return gget(path,t,signal,n+1)}
+ throw e;
 }
 async function pool(items,n,fn,signal){
  const out=new Array(items.length);let i=0;
@@ -297,31 +303,43 @@ function excerpt(text){
 }
 const Q=per=>`(abonnement OR subscription OR renouvellement OR renewal OR reçu OR receipt OR facture OR invoice OR prélèvement OR paiement OR payment OR membership OR 領収書 OR 請求書 OR 定期購入 OR サブスクリプション) newer_than:${per}m`;
 
+const nb=n=>n.toLocaleString('fr-FR');
 async function scanAccount(email,per,signal,show){
  const t=tokOf(email);
- // 1. les e-mails qui ressemblent à des reçus : 300 au plus
+ // 1. tous les e-mails qui ressemblent à des reçus, par pages de 500 (10 000 au plus)
  const ids=[];let tok='';
- for(let pg=0;pg<3;pg++){
-  const p=await gget(`/messages?maxResults=100&q=${encodeURIComponent(Q(per))}${tok?'&pageToken='+encodeURIComponent(tok):''}`,t,signal);
-  for(const m of p.messages||[]) ids.push(m.id);
-  show(`${ids.length} e-mail${ids.length>1?'s':''} trouvé${ids.length>1?'s':''}…`);
-  tok=p.nextPageToken||'';if(!tok) break;
- }
- // 2. expéditeur, objet, date : on garde les plus récents de chaque expéditeur
- const meta=(await pool(ids,8,id=>gget(`/messages/${id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Date`,t,signal),signal)).filter(Boolean);
+ do{
+  const p=await gget(`/messages?maxResults=500&q=${encodeURIComponent(Q(per))}${tok?'&pageToken='+encodeURIComponent(tok):''}`,t,signal);
+  for(const m of p.messages||[]) if(ids.length<MAX_LIST) ids.push(m.id);
+  show(`${nb(ids.length)} e-mail${ids.length>1?'s':''} trouvé${ids.length>1?'s':''}…`);
+  tok=p.nextPageToken||'';
+ }while(tok&&ids.length<MAX_LIST);
+ const capped=!!tok;
+ // 2. expéditeur, objet, date de chacun
+ let seen=0;
+ const meta=(await pool(ids,10,async id=>{
+  const m=await gget(`/messages/${id}?format=metadata&metadataHeaders=From&metadataHeaders=Subject&metadataHeaders=Date`,t,signal);
+  seen++;if(seen%25===0||seen===ids.length) show(`${nb(ids.length)} e-mails · tri ${nb(seen)}/${nb(ids.length)}`);
+  return m;
+ },signal)).filter(Boolean);
  meta.sort((a,b)=>Number(b.internalDate)-Number(a.internalDate));
- const per1={},kept=[];
- for(const m of meta){const k=senderKey(hdr(m,'From'));per1[k]=(per1[k]||0)+1;if(per1[k]<=PER_SENDER&&kept.length<MAX_PER_ACCOUNT) kept.push(m)}
+ // le plus récent de chaque expéditeur d'abord, puis le deuxième s'il reste de la place ;
+ // ceux qui ont écrit plusieurs fois (sans doute un abonnement) passent avant les achats d'une fois
+ const bySender=new Map();
+ for(const m of meta){const k=senderKey(hdr(m,'From'));const x=bySender.get(k)||{n:0,a:[]};x.n++;if(x.a.length<PER_SENDER) x.a.push(m);bySender.set(k,x)}
+ const order=[...bySender.values()].sort((x,y)=>(x.n>1?0:1)-(y.n>1?0:1)),kept=[];
+ for(let r=0;r<PER_SENDER;r++) for(const x of order) if(x.a[r]&&kept.length<MAX_PER_ACCOUNT) kept.push(x.a[r]);
+ kept.sort((a,b)=>Number(b.internalDate)-Number(a.internalDate));
  // 3. le texte de ceux qu'on garde
  let done=0;
  const recus=(await pool(kept,6,async m=>{
   const full=await gget(`/messages/${m.id}?format=full`,t,signal);
-  done++;if(done%5===0||done===kept.length) show(`${ids.length} e-mails · lecture ${done}/${kept.length}`);
+  done++;if(done%5===0||done===kept.length) show(`${nb(ids.length)} e-mails · lecture ${done}/${kept.length}`);
   const d=new Date(Number(m.internalDate));
   return {date:isNaN(d)?'':d.toISOString().slice(0,10),de:hdr(m,'From').slice(0,90),objet:hdr(m,'Subject').slice(0,140),
    texte:excerpt(bodyText(full.payload)||m.snippet||'')};
  },signal)).filter(Boolean);
- return {compte:email,mois:per,emails:ids.length,recus};
+ return {compte:email,mois:per,emails:ids.length,expediteurs:bySender.size,limite:capped,recus};
 }
 
 // ---------------------------------------------------------------- recherche dans tous les comptes connectés
@@ -337,7 +355,7 @@ async function scanAll(){
   try{
    const r=await scanAccount(a.email,S.per,signal,show);
    out.push(r);a.vu=new Date().toISOString();a.n=r.recus.length;save();
-   show(`${r.recus.length} reçu${r.recus.length>1?'s':''} gardé${r.recus.length>1?'s':''} sur ${r.emails} e-mail${r.emails>1?'s':''}`);
+   show(`${r.recus.length} reçu${r.recus.length>1?'s':''} gardé${r.recus.length>1?'s':''} sur ${nb(r.emails)} e-mail${r.emails>1?'s':''} de ${nb(r.expediteurs)} expéditeur${r.expediteurs>1?'s':''}`+(r.limite?' · limite de 10 000 atteinte : seuls les plus récents ont été lus':''));
   }catch(e){
    if(signal.aborted){show('arrêté');break}
    if(e.code==='auth'){tokens.delete(a.email);show('accès expiré : reconnecte ce compte, puis relance')}
