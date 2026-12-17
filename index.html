@@ -147,7 +147,7 @@ footer{color:var(--mut);font-size:13px;margin-top:22px;line-height:1.55}
 
 <script>
 'use strict';
-const VERSION='2026-12-17.5';   // à changer à chaque mise en ligne : la page ouverte compare avec celle du site
+const VERSION='2026-12-17.6';   // à changer à chaque mise en ligne : la page ouverte compare avec celle du site
 // ID client OAuth Google du projet « Mes abonnements » : public, ce n'est pas un secret. Un ID collé sur l'appareil passe avant.
 const CLIENT_ID='1041644928723-sak85iuvlrellbrm7b5s7phto1tegnp7.apps.googleusercontent.com';
 const SCOPE='https://www.googleapis.com/auth/gmail.readonly';
@@ -155,7 +155,7 @@ const API='https://gmail.googleapis.com/gmail/v1/users/me';
 const LS='lecteur-gmail-v1';
 // on parcourt tous les e-mails de la période, sans limite ; par expéditeur, on garde un reçu par abonnement distinct (8 au plus),
 // et 1 500 reçus par compte au plus, pour que Claude puisse tout lire
-const PER_SENDER=8,MAX_PER_ACCOUNT=1500,EXCERPT=520;
+const PER_SENDER=8,PER_SENDER_MANY=30,MAX_PER_ACCOUNT=1500,EXCERPT=520;
 
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -298,16 +298,20 @@ function bodyText(payload){
 // on garde le début et les lignes qui parlent d'argent ou d'abonnement, montants et devises tels qu'écrits
 const AMT=/(?:[€$£¥₩₹]\s?\d|\d[\d\s.,]*\s?(?:€|\$|£|¥|円|₩|₹|EUR|USD|GBP|JPY|CHF|CAD|AUD|CNY|KRW|kr)(?![a-z]))/i;
 const KW=/abonnement|subscription|membership|renouvel|renew|prochain|next|factur|billing|invoice|total|montant|amount|prix|price|plan|formule|mensuel|monthly|annuel|annual|yearly|essai|trial|carte|card|paypal|月額|年額|合計|料金|更新|次回|請求/i;
+// ligne qui nomme le marchand : « Paiement à Couchsurfing… » (PayPal), « Subscription - CrocodyleTV » (Apple),
+// « You have spent €19.09 to merchant ANTHROPIC* CLAUDE SUB » (alerte de banque)
+const MERCHANT=/paiement (à|a) |payment to |paid to |pay[ée]e? à |merchant|marchand|commer[çc]ant|vendeur|seller|b[ée]n[ée]ficiaire|subscription\s*-|abonnement\s*-|お支払い先|販売者|加盟店/i;
 function excerpt(text){
  const lines=String(text).split(/\r?\n/).map(l=>l.replace(/\s+/g,' ').trim()).filter(l=>l.length>1);
  const head=lines.slice(0,2).join(' ').slice(0,140),keep=[];let n=head.length;
+ for(const l of lines.slice(2).filter(l=>MERCHANT.test(l)).slice(0,2)){const c=l.slice(0,160);if(!keep.includes(c)){keep.push(c);n+=c.length+3}}
  for(const l of lines.slice(2)){
   if(AMT.test(l)||CANCEL.test(l)||(KW.test(l)&&l.length<140)){const c=l.slice(0,160);if(!keep.includes(c)){keep.push(c);n+=c.length+3}}
   if(n>EXCERPT) break;
  }
  return (head+(keep.length?' | '+keep.join(' | '):'')).slice(0,EXCERPT);
 }
-const Q=per=>`(abonnement OR subscription OR renouvellement OR renewal OR reçu OR receipt OR facture OR invoice OR prélèvement OR paiement OR payment OR membership OR résiliation OR résilié OR annulation OR cancel OR canceled OR cancelled OR cancellation OR expiré OR expired OR 領収書 OR 請求書 OR 定期購入 OR サブスクリプション OR 解約 OR 退会) newer_than:${per}m`;
+const Q=per=>`(abonnement OR subscription OR renouvellement OR renewal OR reçu OR receipt OR facture OR invoice OR prélèvement OR paiement OR payment OR membership OR spent OR dépensé OR merchant OR commerçant OR débité OR résiliation OR résilié OR annulation OR cancel OR canceled OR cancelled OR cancellation OR expiré OR expired OR 領収書 OR 請求書 OR 定期購入 OR サブスクリプション OR 解約 OR 退会) newer_than:${per}m`;
 // e-mails qui annoncent la fin d'un abonnement : on les garde toujours, pour que Claude écarte ce qui n'est plus actif
 const CANCEL=/r[ée]sili|annul|cancel|expir|has ended|have ended|is ending|prend fin|a pris fin|fin de (votre|ton) abonnement|abonnement (est )?termin|ne sera (plus|pas) renouvel|won.?t renew|will not renew|auto.?renew\w* (is |has been )?(off|turned off|disabled)|désactiv\w* le renouvellement|解約|キャンセル|退会|停止/i;
 
@@ -317,21 +321,28 @@ const nb=n=>n.toLocaleString('fr-FR');
 // (à 3 jours près), car deux abonnements tombent rarement le même jour. On garde le plus récent de chaque groupe.
 // Les expéditeurs qui ont écrit plusieurs fois (sans doute des abonnements) passent avant les achats d'une fois.
 // La résiliation la plus récente de chaque expéditeur est toujours gardée.
-const AMTG=new RegExp(AMT.source,'gi');
+// le montant entier (« ¥1,200 », « 87,28 € »), pas seulement son premier chiffre
+const AMTG=/(?:[€$£¥₩₹]\s?\d[\d.,]*|\d[\d.,]*\s?(?:€|\$|£|¥|円|₩|₹|EUR|USD|GBP|JPY|CHF|CAD|AUD|CNY|KRW|kr)(?![a-z]))/gi;
 function pickReceipts(meta){                          // meta : du plus récent au plus ancien
  const by=new Map();
  for(const m of meta){
-  const k=senderKey(hdr(m,'From')),x=by.get(k)||{n:0,g:[],c:null};x.n++;by.set(k,x);
+  const k=senderKey(hdr(m,'From')),x=by.get(k)||{n:0,g:[],c:null,sn:new Map()};x.n++;by.set(k,x);
   if(CANCEL.test(hdr(m,'Subject')+' '+(m.snippet||''))){if(!x.c) x.c=m;continue}
   const subj=hdr(m,'Subject').toLowerCase().replace(/\d+/g,'#').replace(/\s+/g,' ').trim().slice(0,80);
-  const amts=[...new Set((String(m.snippet||'').match(AMTG)||[]).map(a=>a.replace(/\s+/g,'')))].slice(0,3).join(',');
+  const amts=[...new Set((String(m.snippet||'').match(AMTG)||[]).map(a=>a.replace(/\s+/g,'').replace(/[.,]+$/,'')))].slice(0,3).join(',');
   const day=new Date(Number(m.internalDate)).getDate(),near=d=>{const z=Math.abs(d-day);return Math.min(z,31-z)<=3};
+  x.sn.set(subj,(x.sn.get(subj)||0)+1);
   const same=x.g.find(g=>g.subj===subj&&(amts||g.amts?g.amts===amts:near(g.day)));
-  if(!same&&x.g.length<PER_SENDER) x.g.push({subj,amts,day,m});
+  if(!same) x.g.push({subj,amts,day,m});
+ }
+ for(const x of by.values()){
+  const rec=g=>x.sn.get(g.subj)>1;
+  x.g.sort((a,b)=>(rec(b)-rec(a))||(Number(b.m.internalDate)-Number(a.m.internalDate)));
+  x.g=x.g.filter((g,i)=>i<PER_SENDER||(i<PER_SENDER_MANY&&rec(g)));
  }
  const order=[...by.values()].sort((x,y)=>(x.n>1?0:1)-(y.n>1?0:1)),kept=[];
  for(const x of order) if(x.c&&kept.length<MAX_PER_ACCOUNT) kept.push(x.c);
- for(let r=0;r<PER_SENDER;r++) for(const x of order) if(x.g[r]&&kept.length<MAX_PER_ACCOUNT) kept.push(x.g[r].m);
+ for(let r=0;r<PER_SENDER_MANY;r++) for(const x of order) if(x.g[r]&&kept.length<MAX_PER_ACCOUNT) kept.push(x.g[r].m);
  kept.sort((a,b)=>Number(b.internalDate)-Number(a.internalDate));
  return {kept,senders:by.size};
 }
